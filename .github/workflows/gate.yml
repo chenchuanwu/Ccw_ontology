@@ -1,0 +1,107 @@
+name: gate
+on:
+  pull_request:
+    branches: [master]
+
+# Least privilege: the gate only needs to read code
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    # Throwaway credentials for the ephemeral CI database only
+    env:
+      ETL_DATABASE_URL: postgresql+psycopg://etl_admin:etl_pass@localhost:5432/ontology_db
+      APP_DATABASE_URL: postgresql+psycopg://app_user:app_pass@localhost:5432/ontology_db
+      AUTH_TOKENS_JSON: '{}'
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci_password
+          POSTGRES_DB: ontology_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      # Third-party actions are pinned to a commit SHA
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history and tags are required to compare with Sxx-locked
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Locked acceptance tests are unchanged
+        env:
+          HEAD_BRANCH: ${{ github.head_ref }}
+          BASE_BRANCH: ${{ github.base_ref }}
+        run: |
+          # Slices compare with their lock tag; small fixes compare with the base branch
+          case "$HEAD_BRANCH" in
+            slice/*) id="${HEAD_BRANCH#slice/}"; lock="${id}-locked" ;;
+            *) id=""; lock="$(git merge-base "origin/$BASE_BRANCH" HEAD)" ;;
+          esac
+          # A missing lock tag must fail the gate, otherwise the check could be bypassed
+          if ! git rev-parse -q --verify "${lock}^{commit}" >/dev/null; then
+            echo "ERROR: lock reference '$lock' not found; push the lock tag first"
+            exit 1
+          fi
+          # Existing acceptance tests must not be modified or deleted (new files are allowed)
+          git diff --exit-code --diff-filter=a "$lock" HEAD -- tests/acceptance
+          # The slice's own directory must match the lock tag exactly, including new files
+          if [ -n "$id" ]; then
+            git diff --exit-code "$lock" HEAD -- "tests/acceptance/$id"
+          fi
+
+      - name: List changed files for whitelist review
+        env:
+          BASE_BRANCH: ${{ github.base_ref }}
+        run: git diff --name-only "origin/$BASE_BRANCH...HEAD"
+
+      - name: Basic secret scan (tracked .env files and private keys)
+        run: |
+          if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -v '\.env\.example$'; then
+            echo "ERROR: .env file tracked in git"
+            exit 1
+          fi
+          if git grep -nE -e '-----BEGIN [A-Z ]*PRIVATE KEY-----'; then
+            echo "ERROR: private key found in git"
+            exit 1
+          fi
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies from uv.lock
+        run: |
+          pip install uv==0.13.15
+          uv sync --locked
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Static checks
+        run: |
+          ruff check src tests
+          mypy src
+
+      - name: Init roles, verify migration rollback, seed twice
+        env:
+          PGPASSWORD: postgres_ci_password
+        run: |
+          psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d ontology_db -f db/init/01_roles.sql
+          alembic upgrade head
+          alembic downgrade base
+          alembic upgrade head
+          python -m src.etl.seed
+          python -m src.etl.seed
+
+      # Tests connect to the separate ontology_test database created by 01_roles.sql
+      - name: Full regression test suite
+        run: pytest tests/ -v

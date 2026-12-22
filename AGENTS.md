@@ -10,6 +10,7 @@
 ## 2. 文档按需路由表（Progressive Disclosure）
 - 查业务规则、对象定义、状态机、角色权限、补发风控熔断阈值 → `docs/02_DOMAIN_CONTRACT.md`
 - 查技术栈、目录分层、DB 角色隔离、事务与血缘规范 → `docs/03_ARCHITECTURE_SPEC.md`
+- 查物理表结构、Edits 合并规则、Link 注册表与血缘字段 → `docs/modules/DATA_ONTOLOGY_CONTRACT.md`
 - 查全局垂直切片清单与依赖进度 → `docs/04_EXECUTION_PLAN.md`
 - 查当前切片的执行契约 → `docs/slices/Sxx_*.micro.md`
 - 查历史技术取舍（严禁推翻） → `docs/adr/`
