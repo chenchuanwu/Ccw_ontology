@@ -1,4 +1,4 @@
-# VibeCoding 工业级工程方法论（通用基线模板 v1.2）
+# VibeCoding 工业级工程方法论（通用基线模板 v1.2.1）
 ## —— 设计态/执行态单向交接 · 分级上下文缓存 · 垂直切片微规范 · 确定性验证门禁
 
 本方法论面向 **“人类架构与业务裁决 + AI 编程工具执行（Claude Code / Cursor / Codex / Windsurf）”**，不绑定具体技术栈，同时覆盖 **从零新建项目（Greenfield）** 与 **基于 GitHub 开源基线/存量仓库二次改造（Fork & Brownfield）** 两类开发形态。
@@ -276,6 +276,15 @@ repo-root/
 - 静态与类型检查：`<ruff check . && mypy src / tsc --noEmit>`
 - 自动化测试（全量）：`<pytest tests/ -v / vitest run>`
 - 越界检查：`git status --porcelain -uall` 列出的文件必须全部在当前白名单内
+
+## 5. Superpowers 使用约定（可选 · 仅安装该插件时保留）
+- [优先级] 技能与本文件或 `docs/` 规范冲突时，一律以本文件和 `docs/` 为准；本节即人类对相应技能步骤的明确豁免。
+- [设计] `brainstorming` 只用于设计与起草 Micro Spec，小修不用。结论写入 `docs/` 对应文档，不创建 `docs/superpowers/`；人类批准后结束会话，不接着调用 `writing-plans`。
+- [执行] Micro Spec §5 就是实施计划。不使用 `writing-plans`、`executing-plans`、`subagent-driven-development`（它们会中途提交，并自行裁决歧义）。
+- [测试] 写验收测试的会话只写测试，不写实现。编码会话用 `test-driven-development` 时只新增单元测试，锁定的验收测试保持只读；纯文案/样式小修可免。
+- [调试] 用 `systematic-debugging` 定位根因，何时停机以 §3 [熔断] 为准。TDD 中预期的失败不计入正式门禁失败次数。
+- [提交] 编码期验收通过前不提交。不使用 `using-git-worktrees`、`finishing-a-development-branch`：worktree 按切片流程创建，合并以 CI 通过和人类批准为准。
+- [验收] 声称完成前使用 `verification-before-completion`。高风险切片另开只读会话做 `requesting-code-review`，范围是相对 `Sxx-locked` 的全部改动，含未提交和新建的文件。
 ```
 
 ### 模板 2：`docs/01_BUSINESS_BLUEPRINT.md`（设计态主文档 · 面向人）
@@ -494,6 +503,9 @@ jobs:
 ---
 
 ## 附录：版本记录
+
+### v1.2.1（2026-12-22）
+- **Superpowers**：模板 1 新增可选的 §5，规定该插件与本方法论冲突时的处理方式。
 
 ### v1.2（2026-12-22）
 - **三档通道**：新增小修 / 普通 / 高风险通道，小修免 Micro Spec，高风险加独立复审与回滚方案。
