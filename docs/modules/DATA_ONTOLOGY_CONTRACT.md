@@ -67,7 +67,7 @@
 | 3. 决策与 AI | `context_snapshot_json` + `llm_trace_id` | 做决定时系统看到了什么？ |
 | 4. 外部副作用 | `wms_outbox.idempotency_key` + `status` | 外部系统收到了吗？有没有重复？ |
 
-快照至少包含：决策所依据的对象字段值、规则结论、`reference_date`。Action 1 的快照还必须包含 `confirmation_ref`。
+快照至少包含：决策所依据的对象字段值、规则结论、`reference_date`。Action 1 的快照还必须包含 `confirmation_ref`，其规则结论记为 `new_address_quality`（新地址的质量）。`reference_date` 以 `YYYY-MM-DD` 字符串保存。
 
 ## 6. 逐切片拆解学习路线
 每完成一个切片，先亲手做“观察”，再不看文档回答“自测”。

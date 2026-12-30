@@ -61,7 +61,7 @@ src/
 - **先锁后读**：Action 必须先 `SELECT ... FOR UPDATE` 锁住目标 `live_*` 行，再读取旧值和裁决。需要锁多个 SKU 时按 `sku_id` 升序加锁，避免死锁。
 - **物理防重**：依靠部分唯一索引、负库存 `CHECK` 与原子 `WHERE status = 'PENDING_APPROVAL'` 兜底，不能只靠代码判断。约束定义见 `docs/modules/DATA_ONTOLOGY_CONTRACT.md` §2。
 - **Transactional Outbox**：发仓与拦截指令写入 `wms_outbox`，提交后由独立 Worker 消费，绝不在数据库事务内发网络请求。
-- **基准日期**：涉及日期的规则一律显式接收 `reference_date` 参数，业务代码不得直接读取系统日期。
+- **基准日期**：涉及日期的规则一律显式接收 `reference_date` 参数，业务代码不得直接读取系统日期。HTTP 请求的 `reference_date` 只能由 API 入口取 `Asia/Shanghai` 时区的当天日期，再向下传递；不接受客户端传入。
 - **血缘字段**：见 `docs/modules/DATA_ONTOLOGY_CONTRACT.md` §5。
 
 ## 5. 统一错误模型与身份认证
@@ -74,9 +74,10 @@ src/
 | 403 | `FORBIDDEN` | 角色没有该操作的权限 |
 | 404 | `NOT_FOUND` | 对象不存在 |
 | 409 | `CONFLICT` | 唯一约束或并发状态冲突 |
+| 500 | `INTERNAL_ERROR` | 未预期的异常；只返回通用提示，不得包含内部信息 |
 | 503 | `CIRCUIT_BREAKER_OPEN` | 熔断器打开时直接调用 Action 2 |
 
 **身份认证（原型阶段）**
-- 客户端只发送 `Authorization: Bearer <token>`；服务端用 `AUTH_TOKENS_JSON` 查出对应的 `actor_id` 与 `role`，生成 `ActorContext`。
+- 客户端只发送 `Authorization: Bearer <token>`；服务端用 `AUTH_TOKENS_JSON` 查出对应的 `actor_id` 与 `role`，生成 `ActorContext`。格式为 `{"<token>": {"actor_id": "...", "role": "<ActorRole>"}}`。
 - **客户端自报的身份一律无效**：不读取 `X-Actor-*` 等请求头；请求体模型统一设置 `extra="forbid"`，出现 `actor_id` 或 `role` 即返回 400。
 - 令牌只存放在 `.env`，不入库、不写日志；`.env.example` 只放占位值。
