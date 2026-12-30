@@ -1,0 +1,12 @@
+# Secrets: only the placeholder template may be tracked
+.env
+.env.*
+!.env.example
+
+# Python environment and caches
+.venv/
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/

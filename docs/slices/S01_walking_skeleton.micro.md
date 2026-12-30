@@ -2,9 +2,9 @@
 
 - **对应计划**：`docs/04_EXECUTION_PLAN.md` §1 S01
 - **通道**：`高风险`（数据库权限隔离、鉴权、首次写回事务）
-- **L2 依据**：`docs/02_DOMAIN_CONTRACT.md` §1、§2、§3.1、§3.5、§3.8、§4；`docs/03_ARCHITECTURE_SPEC.md` §1~§5；`docs/modules/DATA_ONTOLOGY_CONTRACT.md` §2.1、§3、§5 @ `ff06d3d`（冲突时以 L2 为准）
+- **L2 依据**：`docs/02_DOMAIN_CONTRACT.md` §1、§2、§3.1、§3.5、§3.8、§4；`docs/03_ARCHITECTURE_SPEC.md` §1~§5；`docs/modules/DATA_ONTOLOGY_CONTRACT.md` §2.1、§3、§5 @ `4d99a73`（冲突时以 L2 为准）
 - **前置依赖**：无
-- **状态**：`LOCKED`（人类已于 2026-12-22 审核）
+- **状态**：`LOCKED`（人类已于 2026-12-22 审核；2026-12-30 按断言审核结论修订 §2、§3.3、§3.5、§6.1）
 
 ## 1. 本切片目标
 用**最小 Schema**（5 张表、2 个对象、1 条关系、1 个 Action）打通第一条完整的 Ontology 链路：登录后查客户（重名拦截、重复账号合并）→ 核实改址 → 底表不变、Edits 追加、Live 更新，且 ETL 重跑后改址仍然有效。
@@ -16,6 +16,9 @@
   - 工具链：`.gitignore`、`.env.example`、`pyproject.toml`、`uv.lock`、`docker-compose.yml`、`db/init/01_roles.sql`
   - 锁定测试：`tests/acceptance/conftest.py`、`tests/acceptance/S01/test_s01_walking_skeleton.py`
   - 最小接口桩：下列 `src/` 与 `migrations/` 文件，只含签名或骨架；函数体与迁移 `001` 的 `upgrade()` 均为 `raise NotImplementedError`，使红灯原因明确为“功能未实现”
+  - 契约修订（人类已于 2026-12-30 批准）：`docs/02_DOMAIN_CONTRACT.md`、`docs/03_ARCHITECTURE_SPEC.md`、`docs/modules/DATA_ONTOLOGY_CONTRACT.md` 与本文件
+  - 基准数据（人类已于 2026-12-30 批准，仅此一次）：`seeds/fixture_data.json` 只平移日期与批次号，不改其他内容；编码阶段仍严禁触碰
+  - 执行计划：`docs/04_EXECUTION_PLAN.md` 只登记 S02_a 的 `BUSINESS_DATE` 决定
 - **编码阶段允许新建或修改**：
   - `alembic.ini`、`migrations/env.py`、`migrations/script.py.mako`、`migrations/versions/001_init_customer_ontology.py`
   - `src/__init__.py`、`src/config.py`、`src/errors.py`
@@ -64,8 +67,11 @@ def require_role(actor: ActorContext, allowed: frozenset[ActorRole]) -> None: ..
 
 # src/actions/handlers.py
 def update_verified_address(
-    session: Session, actor: ActorContext, req: UpdateAddressRequest
+    session: Session, actor: ActorContext, req: UpdateAddressRequest, *, reference_date: date
 ) -> UpdateAddressResult: ...
+
+# src/api/main.py: the only place allowed to read the system date (Asia/Shanghai)
+def get_reference_date() -> date: ...
 ```
 
 ### 3.4 HTTP 接口
@@ -85,7 +91,7 @@ def update_verified_address(
 1. 校验角色与地址规则，不通过则不开启写入。
 2. `SELECT ... FROM live_customers WHERE canonical_customer_id = :cid FOR UPDATE`；不存在返回 404。
 3. 向 `ontology_edits_log` 追加 1 条：`object_type='Customer'`, `property_name='verified_shipping_address'`, `action_name='update_verified_address'`，`old_value` 取锁定后读到的值，`actor_id` 与 `actor_role` 取自 `ActorContext`。
-   - `context_snapshot_json` 至少包含 `confirmation_ref`、`static_raw_address`、修改前的 `effective_address_quality`。
+   - `context_snapshot_json` 至少包含 `confirmation_ref`、`static_raw_address`、修改前的 `effective_address_quality`、`new_address_quality`（新地址的质量）、`reference_date`（`YYYY-MM-DD`，取自函数参数）。
 4. 调用 `apply_customer_edits` 刷新 `live_customers` 的 3 个可写列。
 5. 任一步失败则全部回滚。
 
@@ -119,7 +125,7 @@ def update_verified_address(
   | `CUST-001, 002, 003, 008, 010` | `CUST-004, 005, 006, 007` | `CUST-009` | `CUST-011` |
 
 - `TC-P2（跨账号查单）`：`phone=13700003003` → `RESOLVED`，订单恰好为 `ORD05, ORD06, ORD07, ORD26, ORD31`；`name=李娜` 与 `order_id=ORD07` 都返回同一客户。
-- `TC-P3（写回闭环）`：把 `CUST-006`（刘洋）改为 `广东省深圳市南山区高新南一道8号创维大厦A座502` → 200。核验：① `static_customers` 整行不变；② Edits 恰好新增 1 条，`actor_id`、`actor_role` 与令牌一致，快照含 `confirmation_ref`；③ `live_customers` 地址已更新、质量为 `STANDARD`、`active_edit_id` 指向该 Edit。
+- `TC-P3（写回闭环）`：把 `CUST-006`（刘洋）改为 `广东省深圳市南山区高新南一道8号创维大厦A座502` → 200。核验：① `static_customers` 整行不变；② Edits 恰好新增 1 条，`actor_id`、`actor_role` 与令牌一致，快照含 `confirmation_ref`、`new_address_quality = 'STANDARD'` 与 `reference_date`（经接口时为 `Asia/Shanghai` 当天；直接调用 Action 时等于传入的日期）；③ `live_customers` 地址已更新、质量为 `STANDARD`、`active_edit_id` 指向该 Edit。
 - `TC-P4（Edits 在 ETL 重跑后保留）`：完成 `TC-P3` 后再次灌数，`verified_shipping_address` 与 `active_edit_id` 不变。
 
 ### 6.2 反面 / 对抗测试用例（强制）

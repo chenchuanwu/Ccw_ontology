@@ -1,0 +1,25 @@
+# Local development database only; CI starts its own postgres:16 service
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env first}
+      POSTGRES_DB: ontology_db
+    ports:
+      # Bind to loopback so the placeholder credentials are never exposed to the network
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Init scripts run only once, when the data volume is empty
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Probe over TCP: the temporary server used during init listens on the socket only,
+      # so a socket probe would report healthy before 01_roles.sql has finished
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "ontology_test"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  pgdata:

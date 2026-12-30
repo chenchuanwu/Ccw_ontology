@@ -1,0 +1,45 @@
+[project]
+name = "ecommerce-ontology-prototype"
+version = "0.1.0"
+description = "Palantir-like ontology prototype for e-commerce customer service"
+requires-python = "==3.12.*"
+# Only the stack approved in docs/03_ARCHITECTURE_SPEC.md section 1; exact versions live in uv.lock
+dependencies = [
+    "alembic>=1.13",
+    "fastapi>=0.115",
+    "psycopg[binary]>=3.2",
+    "pydantic>=2.8",
+    "pydantic-settings>=2.4",
+    "sqlalchemy>=2.0,<2.1",
+    "uvicorn>=0.30",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.27",
+    "mypy>=1.11",
+    "pytest>=8.3",
+    "ruff>=0.6",
+]
+
+[tool.uv]
+# The project runs from the source tree and is never built as a package
+package = false
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Makes "import src" work without installing the project
+pythonpath = ["."]
+addopts = "--strict-markers"
